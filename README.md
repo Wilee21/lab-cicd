@@ -251,6 +251,14 @@ Regla del laboratorio: **todo gratuito y local**. Jenkins, sus plugins, las imá
 
 La documentación técnica se encuentra en [`docs/documentacion-tecnica.md`](docs/documentacion-tecnica.md) (Unidad 2) y [`docs/documentacion-tecnica-u3.md`](docs/documentacion-tecnica-u3.md) (Unidad 3). Las capturas de ejecución están en [`docs/capturas/`](docs/capturas/).
 
+**Unidad 3: CD en Jenkins sobre `main`, con despliegue en Kubernetes y verificación**
+
+![Etapas del pipeline de Jenkins con el despliegue en Kubernetes](docs/capturas/u3-jenkins.png)
+
+**Unidad 3: GitHub Actions con el job de despliegue de punta a punta en Kubernetes**
+
+![Ejecución de GitHub Actions con el job kubernetes](docs/capturas/u3-github-actions.png)
+
 **Unidad 3: dashboard de Grafana con la aplicación desplegada en Kubernetes**
 
 ![Dashboard de Grafana](docs/capturas/u3-grafana-dashboard.png)

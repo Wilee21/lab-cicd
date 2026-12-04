@@ -1,0 +1,6 @@
+# Registro local del laboratorio para el clúster k3s: las imágenes "localhost:5000/..." que publica Jenkins
+# se descargan desde el contenedor registro-practica (misma red de Docker Compose, HTTP sin TLS).
+mirrors:
+  "localhost:5000":
+    endpoint:
+      - "http://registro-practica:5000"

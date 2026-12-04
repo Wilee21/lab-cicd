@@ -4,3 +4,7 @@ node_modules/
 reportes/
 .sonar/
 .scannerwork/
+
+# Kubeconfig del clúster local (copia generada; contiene credenciales)
+jenkins/k3s/kubeconfig.yaml
+.despliegue/

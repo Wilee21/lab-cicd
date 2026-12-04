@@ -1,0 +1,59 @@
+# Configuración de Prometheus. Cada 15 s recolecta:
+#   catalogo-cursos     /metrics de cada pod con la anotación prometheus.io/scrape=true (descubrimiento automático)
+#   kube-state-metrics  estado de pods, deployments y reinicios
+#   cadvisor            CPU y memoria de cada contenedor, leídas del kubelet de cada nodo (puerto 10250)
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: lab-cicd
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: catalogo-cursos
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: ["catalogo"]
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+        action: keep
+        regex: "true"
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+        action: replace
+        target_label: __metrics_path__
+        regex: (.+)
+      - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+        action: replace
+        regex: ([^:]+)(?::\d+)?;(\d+)
+        replacement: $1:$2
+        target_label: __address__
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+
+  - job_name: kube-state-metrics
+    static_configs:
+      - targets: ["kube-state-metrics.monitoreo.svc:8080"]
+
+  - job_name: cadvisor
+    scheme: https
+    metrics_path: /metrics/cadvisor
+    # El kubelet autoriza la consulta con el token de la ServiceAccount (permiso nodes/metrics). Su
+    # certificado lo firma una CA propia del nodo que no se entrega a los pods: se omite la verificación
+    # solo para este tráfico interno del clúster (ver docs/informe-seguridad.md).
+    tls_config:
+      insecure_skip_verify: true
+    authorization:
+      credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    kubernetes_sd_configs:
+      - role: node
+    # Solo los contenedores de los namespaces del laboratorio, para no guardar series innecesarias.
+    metric_relabel_configs:
+      - source_labels: [namespace]
+        action: keep
+        regex: catalogo|monitoreo

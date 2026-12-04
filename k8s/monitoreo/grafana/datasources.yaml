@@ -1,0 +1,13 @@
+# Fuente de datos de Grafana (aprovisionada): Prometheus dentro del clúster. El uid fijo lo usan el
+# dashboard y las reglas de alerta.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus.monitoreo.svc:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 15s

@@ -1,0 +1,178 @@
+# Reglas de alerta de Grafana (aprovisionadas como código). Se evalúan cada 30 s sobre Prometheus.
+# Sin canal de notificación configurado: las alertas se ven en Grafana (Alertas > Reglas de alerta y el
+# panel "Estado de las alertas" del dashboard). Conectar correo, Teams o Slack es la mejora siguiente.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: catalogo-cursos
+    folder: Laboratorio CI/CD
+    interval: 30s
+    rules:
+      - uid: catalogo-servicio-caido
+        title: "Aplicación sin réplicas respondiendo"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "sum(up{job=\"catalogo-cursos\"})"
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: lt, params: [1]}
+        noDataState: Alerting
+        execErrState: Error
+        for: 1m
+        labels:
+          severidad: critica
+        annotations:
+          summary: "Ningún pod de la aplicación responde en /metrics."
+          description: "Revisar kubectl -n catalogo get pods y los eventos del último despliegue; si el despliegue es la causa, kubectl -n catalogo rollout undo deployment/catalogo-cursos."
+      - uid: catalogo-replicas-no-disponibles
+        title: "Réplicas no disponibles"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "sum(kube_deployment_status_replicas_unavailable{namespace=\"catalogo\",deployment=\"catalogo-cursos\"})"
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        labels:
+          severidad: alta
+        annotations:
+          summary: "El deployment tiene réplicas que no están listas desde hace más de 2 minutos."
+          description: "Revisar las sondas (readiness/liveness), la imagen desplegada y los límites de recursos."
+      - uid: catalogo-errores-5xx
+        title: "Tasa de errores 5xx mayor al 5 %"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "(sum(rate(http_requests_total{job=\"catalogo-cursos\",status=~\"5..\"}[5m])) or vector(0)) / clamp_min(sum(rate(http_requests_total{job=\"catalogo-cursos\",route!=\"/metrics\"}[5m])), 1e-9) * 100"
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [5]}
+        noDataState: OK
+        execErrState: Error
+        for: 1m
+        labels:
+          severidad: alta
+        annotations:
+          summary: "Más del 5 % de las respuestas de los últimos 5 minutos son errores del servidor."
+          description: "Revisar los logs (kubectl -n catalogo logs -l app.kubernetes.io/name=catalogo-cursos) y comparar con la versión anterior en el panel Versión desplegada."
+      - uid: catalogo-latencia-p95
+        title: "Latencia p95 mayor a 0,5 s"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"catalogo-cursos\",route!=\"/metrics\"}[5m])))"
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0.5]}
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severidad: media
+        annotations:
+          summary: "El 95 % de las solicitudes tarda más de 0,5 s."
+          description: "Revisar el uso de CPU frente al límite; si está saturado, aumentar réplicas o recursos."
+      - uid: catalogo-reinicios
+        title: "Reinicios frecuentes de contenedores"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "max(increase(kube_pod_container_status_restarts_total{namespace=\"catalogo\"}[15m]))"
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [2]}
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          severidad: alta
+        annotations:
+          summary: "Un contenedor se reinició más de 2 veces en 15 minutos (posible CrashLoopBackOff u OOMKilled)."
+          description: "kubectl -n catalogo describe pod <pod> para ver el motivo del último reinicio."
+      - uid: catalogo-memoria
+        title: "Memoria por encima del 80 % del límite"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "max(container_memory_working_set_bytes{namespace=\"catalogo\",container=\"app\"}) / max(kube_pod_container_resource_limits{namespace=\"catalogo\",container=\"app\",resource=\"memory\"}) * 100"
+              instant: true
+              range: false
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [80]}
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severidad: media
+        annotations:
+          summary: "Un pod de la aplicación usa más del 80 % de su límite de memoria."
+          description: "Revisar si hay una fuga de memoria (panel Proceso Node.js) o ajustar el límite en k8s/app/deployment.yaml."

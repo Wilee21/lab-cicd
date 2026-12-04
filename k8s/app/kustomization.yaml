@@ -1,0 +1,17 @@
+# Despliegue de la aplicación en Kubernetes:  kubectl apply -k k8s/app
+# La imagen por defecto es la última publicada en el registro local; el pipeline de Jenkins fija la versión
+# exacta con una superposición (overlay) que cambia solo la etiqueta (etapa "Desplegar en Kubernetes").
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: catalogo
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: lab-cicd
+resources:
+  - namespace.yaml
+  - deployment.yaml
+  - service.yaml
+images:
+  - name: catalogo-cursos
+    newName: localhost:5000/wilee21/catalogo-cursos
+    newTag: latest

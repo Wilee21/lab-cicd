@@ -6,10 +6,13 @@ Aplicación web de referencia (Node.js y Express) desarrollada para implementar 
 - **CI/CD por rama con Jenkins** (`Jenkinsfile`, job multibranch): revisión de costos, calidad y seguridad en paralelo, pruebas con cobertura mínima, construcción de la imagen, prueba de humo y, en `main`, publicación en un registro de imágenes.
 - **Pruebas en vivo cada noche** (`ci/PruebasEnVivo.Jenkinsfile`): prueban la última imagen publicada.
 - **Jenkins como código** (`jenkins/`): Docker y Jenkins Configuration as Code (JCasC), con secretos fuera del repositorio y avisos de Windows.
+- **Despliegue continuo en Kubernetes** (`k8s/app`, Unidad 3): en `main`, Jenkins despliega la versión publicada en un clúster k3s local con actualización gradual, verificación y *rollback* automático. GitHub Actions repite el mismo despliegue de punta a punta en cada cambio.
+- **Monitoreo** (`k8s/monitoreo`, Unidad 3): Prometheus, kube-state-metrics y Grafana con un dashboard y seis reglas de alerta aprovisionados como código. La aplicación expone sus métricas en `/metrics`.
+- **Informe de seguridad** ([`docs/informe-seguridad.md`](docs/informe-seguridad.md)): resultados de SonarQube, Trivy, npm audit y Gitleaks, hallazgos corregidos y recomendaciones.
 
 ## Contexto en el proyecto del curso
 
-Este repositorio corresponde a la primera fase del proyecto de Fundamentos DevOps: la estructura de los pipelines de CI/CD. Las fases siguientes agregan el despliegue en Kubernetes con controles de seguridad adicionales y, posteriormente, el monitoreo.
+El proyecto de Fundamentos DevOps tiene tres fases, y este repositorio cubre las tres: (1) la estructura de los pipelines de CI/CD (Unidad 2), (2) el despliegue real de la aplicación en Kubernetes con conectores de seguridad y (3) el monitoreo de la aplicación desplegada (Unidad 3). La fase de la Unidad 3 se documenta en la [documentación técnica de la Unidad 3](docs/documentacion-tecnica-u3.md).
 
 La implementación parte de la arquitectura de herramientas DevOps diseñada en la Actividad 2 del curso (trabajo grupal) para la aplicación móvil de una plataforma educativa. Esa propuesta identificó cinco brechas en el ciclo de entrega y definió una arquitectura basada en Jenkins con JCasC, topes de calidad, controles de seguridad (OWASP Dependency-Check y Gitleaks), credenciales gestionadas fuera del repositorio, pruebas nocturnas, monitoreo y trazabilidad entre commit, compilación y versión. Dado que el proyecto del curso requiere una aplicación web desplegable en Kubernetes, este repositorio aplica esos mismos mecanismos sobre un servicio web de referencia del mismo dominio, sin código ni datos de la organización.
 
@@ -31,7 +34,9 @@ flowchart LR
   b --> tv[Trivy sobre la imagen]
   tv --> h[Prueba de humo]
   h -->|solo main| p[Publicación<br/>Docker Hub o localhost:5000]
-  p -->|aprobación| d[Despliegue<br/>Kubernetes, fase 2]
+  p --> d[Despliegue en Kubernetes k3s<br/>rollout gradual · rollback]
+  d --> vd[Verificación<br/>/health · /metrics · Prometheus]
+  d -.-> m[Prometheus · kube-state-metrics<br/>Grafana: dashboard y alertas]
   p -.->|cada noche| v[Pruebas en vivo]
 ```
 
@@ -49,7 +54,8 @@ flowchart LR
 | Escanear imagen (Trivy) | `ci/trivy.sh imagen` sobre la imagen recién construida. | Hay vulnerabilidades altas o críticas con corrección. |
 | Prueba de humo | Arranca la imagen y verifica `/health` (versión y commit) y `/api/cursos`. | La imagen no responde como se espera. |
 | Publicar imagen en el registro | Solo `main`: `1.0.<n>`, `<rama>-<commit>-<n>` y `latest`. | Falla la publicación. |
-| Desplegar | Solo `main` con el parámetro `DESPLEGAR`: pide aprobación explícita (`input`). | No se aprueba. |
+| Desplegar en Kubernetes | Solo `main`: `ci/desplegar-k8s.sh` aplica `k8s/monitoreo` y `k8s/app` con la imagen recién publicada y espera el rollout. Con el parámetro `APROBAR_DESPLIEGUE` pide antes una aprobación (`input`). | El rollout no termina en 3 minutos; en ese caso se ejecuta `rollout undo` (vuelve a la versión anterior). |
+| Verificar despliegue y monitoreo | Solo `main`: `ci/verificar-despliegue.sh` comprueba en el clúster `/health` (versión), `/metrics`, que Prometheus recolecte las 2 réplicas nuevas y que Grafana esté en línea. | Alguna verificación falla. |
 
 ## Topes de calidad
 
@@ -87,7 +93,10 @@ El job `pruebas-en-vivo` se ejecuta cada noche (`H 2 * * *`) y a demanda. No pru
 | `ci/` | Scripts de los pipelines: revisión de costos, topes, Gitleaks, SonarQube, Trivy, cobertura, página Resumen y pruebas en vivo. |
 | `sonar-project.properties` | Configuración del análisis de SonarQube (fuentes, pruebas y cobertura). |
 | `Dockerfile` | Imagen multietapa: etapa `test` para validación y etapa `runtime` para la imagen final. |
-| `jenkins/` | Jenkins como código (imagen, plugins, JCasC, Docker Compose), secretos y avisos de Windows. |
+| `jenkins/` | Jenkins como código (imagen, plugins, JCasC, Docker Compose con el clúster k3s y el registro), secretos y avisos de Windows. |
+| `k8s/app/` | Manifiestos de la aplicación (Kustomize): namespace con Pod Security `restricted`, Deployment con 2 réplicas, sondas, límites y anotaciones de Prometheus, y Service NodePort. |
+| `k8s/monitoreo/` | Prometheus (configuración y RBAC), kube-state-metrics y Grafana con fuente de datos, dashboard y alertas aprovisionados. |
+| `k8s/*.sh` | `levantar-local.sh` (todo el entorno sin Jenkins), `crear-secreto-grafana.sh` y `generar-trafico.sh`. |
 | `docs/` | Documentación técnica y evidencias de ejecución. |
 
 ## Ejecución local de la aplicación
@@ -133,6 +142,64 @@ docker run -p 3000:3000 catalogo-cursos
 
 Las imágenes publicadas en el registro local pueden consultarse en <http://localhost:5000/v2/_catalog>. Para detener el entorno: `docker stop jenkins-practica registro-practica` (Docker Compose exige los secretos incluso para detenerlo, por eso se usan los nombres de los contenedores); para volver a iniciarlo, `arrancar-jenkins.ps1`.
 
+## Kubernetes y monitoreo (Unidad 3)
+
+El clúster es **k3s dentro de Docker** (servicio `k3s` de `jenkins/docker-compose.yml`): no se instala nada en el equipo y es el mismo clúster en Jenkins, en GitHub Actions y en cualquier equipo con Docker. Todos los puertos se publican solo en `127.0.0.1`.
+
+| Servicio | URL | Origen |
+| --- | --- | --- |
+| Aplicación | <http://localhost:30080> | `k8s/app` (namespace `catalogo`) |
+| Grafana | <http://localhost:30300> | `k8s/monitoreo/grafana` (namespace `monitoreo`) |
+| Prometheus | <http://localhost:30900> | `k8s/monitoreo/prometheus` |
+| API de Kubernetes | `https://localhost:6443` | kubeconfig en `jenkins/k3s/kubeconfig.yaml` (lo copia `levantar-local.sh`) |
+
+**Levantar todo sin Jenkins** (requiere Docker y kubectl), desde la raíz del repositorio en Git Bash, WSL, Linux o macOS:
+
+```bash
+sh k8s/levantar-local.sh
+```
+
+El script inicia k3s y el registro, construye y publica la imagen, despliega monitoreo y aplicación y verifica el resultado. **Con Jenkins**, `jenkins\arrancar-jenkins.ps1` inicia también el clúster, y cada ejecución de `main` despliega la versión nueva.
+
+**Monitoreo.**
+
+- Prometheus descubre solo los pods con la anotación `prometheus.io/scrape: "true"`. Recolecta cada 15 s la aplicación, kube-state-metrics (estado de pods y deployments) y cAdvisor del kubelet (CPU y memoria de cada contenedor).
+- La aplicación expone las métricas por defecto de Node.js y tres métricas propias:
+  - `http_requests_total`: solicitudes por método, ruta y código de estado.
+  - `http_request_duration_seconds`: histograma de latencia.
+  - `catalogo_info`: versión y commit desplegados.
+- El dashboard **"Catálogo de cursos · CI/CD y monitoreo"** es la página de inicio de Grafana y se puede consultar sin iniciar sesión (rol Viewer). Muestra:
+  - réplicas respondiendo y disponibles;
+  - versión desplegada;
+  - solicitudes por segundo, errores 5xx y latencia p50/p95/p99;
+  - CPU y memoria por pod frente a su límite;
+  - memoria del proceso Node.js;
+  - estado y reinicios de los pods;
+  - estado de las alertas.
+- Reglas de alerta (`k8s/monitoreo/grafana/alertas.yaml`), evaluadas cada 30 s:
+
+| Alerta | Condición | Severidad |
+| --- | --- | --- |
+| Aplicación sin réplicas respondiendo | Ningún pod responde en `/metrics` durante 1 min (también si no hay datos) | crítica |
+| Réplicas no disponibles | El deployment tiene réplicas no listas durante 2 min | alta |
+| Tasa de errores 5xx mayor al 5 % | Más del 5 % de respuestas 5xx en 5 min, sostenido 1 min | alta |
+| Reinicios frecuentes de contenedores | Más de 2 reinicios en 15 min | alta |
+| Latencia p95 mayor a 0,5 s | Sostenida 5 min | media |
+| Memoria por encima del 80 % del límite | Sostenida 5 min | media |
+
+- Para ver el monitoreo en acción: `sh k8s/generar-trafico.sh 300 50` genera tráfico durante 5 minutos con un 50 % de errores (ruta `/api/simular-error`, habilitada solo en el laboratorio con `SIMULAR_FALLAS=true`) y dispara la alerta de errores 5xx.
+- Usuario administrador de Grafana: `admin`. La contraseña es aleatoria y está solo en el Secret `grafana-admin`:
+
+  ```bash
+  kubectl -n monitoreo get secret grafana-admin -o jsonpath="{.data.clave}" | base64 -d
+  ```
+
+- Comandos útiles:
+  - `kubectl -n catalogo get pods`
+  - `kubectl -n catalogo rollout history deployment/catalogo-cursos`
+  - `kubectl -n catalogo rollout undo deployment/catalogo-cursos`
+  - Detener el entorno: `docker stop k3s-practica registro-practica`
+
 ## Secretos
 
 Las contraseñas de los usuarios `admin` y `lector` y el token de Docker Hub (`JENKINS_ADMIN_PASSWORD`, `JENKINS_LECTOR_PASSWORD` y `DOCKERHUB_TOKEN`) **no se guardan en archivos**: están en el **Administrador de credenciales de Windows** como credenciales genéricas `LabCICD/<NOMBRE>`, cifradas por Windows con DPAPI, de modo que solo la misma cuenta de Windows, en el mismo equipo, puede leerlas.
@@ -157,21 +224,44 @@ La tarea programada **"Lab CICD avisos"** (`jenkins\avisos\instalar-avisos.ps1`)
 - Trivy escanea también la imagen final. La imagen no incluye `npm`, `npx` ni `corepack`, que solo se usan al instalar: el `npm` de la imagen base traía 6 vulnerabilidades altas que Trivy detectó.
 - El pull request #6 (`demo/vulnerabilidad-intencional`, no se fusiona) introduce a propósito una dependencia vulnerable y una contraseña escrita en el código para demostrar que el pipeline las detecta y bloquea el cambio. Detalle en la [documentación técnica](docs/documentacion-tecnica.md#7-demostración-el-pipeline-detecta-una-vulnerabilidad-intencional).
 - Jenkins y el registro solo se publican en `127.0.0.1`, sin acceso anónimo y con permisos por usuario.
-- La imagen final se ejecuta con el usuario `node` y no con root.
+- La imagen final se ejecuta con el usuario `node` y no con root, y aplica los parches de Alpine al construirse (`apk upgrade`).
+- En Kubernetes, los namespaces `catalogo` y `monitoreo` exigen el perfil **restricted** de Pod Security. Todos los contenedores cumplen lo siguiente:
+  - corren sin root y con UID mayor que 10000 (o `nobody`);
+  - tienen el sistema de archivos raíz de solo lectura;
+  - no tienen capacidades de Linux ni escalamiento de privilegios;
+  - usan seccomp `RuntimeDefault`;
+  - tienen límites de CPU y memoria.
+
+  Prometheus y kube-state-metrics tienen solo permisos de lectura (RBAC), y Prometheus no usa `nodes/proxy`.
+- Trivy revisa los manifiestos de `k8s/` en cada ejecución. Los hallazgos de la Unidad 3, lo que se corrigió y las recomendaciones están en el [informe de seguridad](docs/informe-seguridad.md).
 - Jenkins accede al motor Docker del equipo anfitrión (socket montado) para construir imágenes y ejecutar las herramientas. Esta configuración es adecuada para un laboratorio local; en un entorno productivo se recomienda utilizar agentes de compilación dedicados.
 
 ## Costos
 
 Regla del laboratorio: **todo gratuito y local**. Jenkins, sus plugins, las imágenes oficiales, Gitleaks, SonarQube Community Build, Trivy y el registro local son de código abierto, y GitHub Actions es gratuito para repositorios públicos con los ejecutores estándar. La primera etapa de ambos pipelines (`ci/revisar-costos.sh`) frena cualquier cambio que agregue un plugin no aprobado, un agente o servicio en la nube, un ejecutor de GitHub de pago o que exponga Jenkins fuera del equipo. Docker Desktop es gratuito para uso personal, educativo y de organizaciones pequeñas.
 
-## Próximas fases
+## Mejoras siguientes
 
-1. **Fase 2, Kubernetes:** manifiestos de Kubernetes aplicados desde la etapa `Desplegar` (ya con aprobación explícita) y escaneo de esos manifiestos con Trivy.
-2. **Fase 3, monitoreo:** métricas y alertas sobre el endpoint `/health` y el comportamiento del servicio en el clúster.
+1. **Notificación de alertas:** conectar Grafana a un canal (correo, Teams o Slack); hoy las alertas se ven en Grafana.
+2. **Ambientes:** separar un namespace de pruebas (UAT) del de producción, con la aprobación manual (`APROBAR_DESPLIEGUE`) solo para producción.
+3. **Persistencia del monitoreo:** volúmenes persistentes para Prometheus y Grafana; hoy los datos duran lo que el pod.
+4. **Imágenes por digest y registro interno:** fijar las imágenes por digest y copiarlas a un registro propio (hallazgo KSV-0125 del informe de seguridad).
 
 ## Evidencias
 
-La documentación técnica completa se encuentra en [`docs/documentacion-tecnica.md`](docs/documentacion-tecnica.md) y las capturas de ejecución en [`docs/capturas/`](docs/capturas/).
+La documentación técnica se encuentra en [`docs/documentacion-tecnica.md`](docs/documentacion-tecnica.md) (Unidad 2) y [`docs/documentacion-tecnica-u3.md`](docs/documentacion-tecnica-u3.md) (Unidad 3). Las capturas de ejecución están en [`docs/capturas/`](docs/capturas/).
+
+**Unidad 3: dashboard de Grafana con la aplicación desplegada en Kubernetes**
+
+![Dashboard de Grafana](docs/capturas/u3-grafana-dashboard.png)
+
+**Unidad 3: alerta de errores 5xx disparada**
+
+![Alerta disparada en Grafana](docs/capturas/u3-grafana-alerta.png)
+
+**Unidad 3: Prometheus recolectando la aplicación, kube-state-metrics y cAdvisor**
+
+![Targets de Prometheus](docs/capturas/u3-prometheus-targets.png)
 
 **Pipeline en Jenkins (`main`)**
 

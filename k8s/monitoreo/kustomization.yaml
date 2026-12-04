@@ -1,0 +1,35 @@
+# Monitoreo del clúster y de la aplicación:  kubectl apply -k k8s/monitoreo
+#   Prometheus          recolecta métricas (aplicación, kube-state-metrics y cAdvisor del kubelet)
+#   kube-state-metrics  estado de los objetos de Kubernetes (pods, deployments, reinicios)
+#   Grafana             dashboard "Catálogo de cursos" y reglas de alerta, aprovisionados como código
+# La contraseña de admin de Grafana NO está aquí: el pipeline crea el Secret grafana-admin si no existe
+# (ver README, "Monitoreo").
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoreo
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: lab-cicd
+resources:
+  - namespace.yaml
+  - prometheus/rbac.yaml
+  - prometheus/deployment.yaml
+  - kube-state-metrics/rbac.yaml
+  - kube-state-metrics/deployment.yaml
+  - grafana/deployment.yaml
+configMapGenerator:
+  - name: prometheus-config
+    files:
+      - prometheus.yml=prometheus/prometheus.yml
+  - name: grafana-aprovisionamiento-datasources
+    files:
+      - datasources.yaml=grafana/datasources.yaml
+  - name: grafana-aprovisionamiento-dashboards
+    files:
+      - dashboards.yaml=grafana/dashboards.yaml
+  - name: grafana-aprovisionamiento-alertas
+    files:
+      - alertas.yaml=grafana/alertas.yaml
+  - name: grafana-dashboards
+    files:
+      - catalogo-cursos.json=grafana/dashboards/catalogo-cursos.json

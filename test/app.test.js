@@ -44,3 +44,37 @@ test('GET /api/cursos/:id responde 404 si el curso no existe', async () => {
   const res = await fetch(`${base}/api/cursos/999`);
   assert.equal(res.status, 404);
 });
+
+test('GET /metrics expone métricas de Prometheus con las solicitudes atendidas', async () => {
+  await fetch(`${base}/api/cursos/2`);
+  await fetch(`${base}/no-existe`);
+  const res = await fetch(`${base}/metrics`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/plain/);
+  const texto = await res.text();
+  // La ruta se registra con su plantilla (sin el identificador) y las rutas desconocidas se agrupan.
+  assert.match(texto, /http_requests_total\{method="GET",route="\/api\/cursos\/:id",status="200",app="catalogo-cursos"\}/);
+  assert.match(texto, /http_requests_total\{method="GET",route="sin_ruta",status="404",app="catalogo-cursos"\}/);
+  assert.match(texto, /http_request_duration_seconds_bucket/);
+  assert.match(texto, /catalogo_info\{version="[^"]+",commit="[^"]+",app="catalogo-cursos"\} 1/);
+  assert.match(texto, /process_cpu_seconds_total/);
+  assert.match(texto, /process_resident_memory_bytes/);
+});
+
+test('la ruta de error simulado solo existe si se habilita', async () => {
+  assert.equal((await fetch(`${base}/api/simular-error`)).status, 404);
+
+  const conFallas = crearApp({ simularFallas: true }).listen(0);
+  await new Promise((r) => conFallas.once('listening', r));
+  try {
+    const res = await fetch(`http://127.0.0.1:${conFallas.address().port}/api/simular-error`);
+    assert.equal(res.status, 500);
+  } finally {
+    conFallas.close();
+  }
+});
+
+test('no expone la cabecera X-Powered-By', async () => {
+  const res = await fetch(`${base}/health`);
+  assert.equal(res.headers.get('x-powered-by'), null);
+});

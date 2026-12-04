@@ -1,0 +1,31 @@
+# Permisos mínimos de Prometheus: descubrir pods y nodos, y leer las métricas del kubelet (cAdvisor).
+# Sin nodes/proxy: ese permiso permite ejecutar acciones en el kubelet (escalamiento de privilegios,
+# Trivy KSV-0047). Prometheus lee /metrics/cadvisor directamente del kubelet con nodes/metrics.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: lab-cicd-prometheus
+rules:
+  - apiGroups: [""]
+    resources: [nodes, nodes/metrics, pods]
+    verbs: [get, list, watch]
+  - nonResourceURLs: [/metrics]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: lab-cicd-prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: lab-cicd-prometheus
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: monitoreo

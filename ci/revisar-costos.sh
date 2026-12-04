@@ -38,6 +38,15 @@ if grep -nE 'runs-on:' .github/workflows/*.yml | grep -vE 'runs-on: ubuntu-lates
   falla "un workflow usa un ejecutor distinto de ubuntu-latest (los más grandes tienen costo)"
 fi
 
+# 6. Kubernetes local: ningún Service de tipo LoadBalancer (en la nube crea un balanceador con costo)
+#    y todos los puertos del clúster k3s publicados solo en 127.0.0.1.
+if grep -rnE 'type:[[:space:]]*LoadBalancer' k8s/; then
+  falla "k8s/ define un Service LoadBalancer; usar NodePort o ClusterIP"
+fi
+if grep -nE '^[[:space:]]*- "[0-9]+:[0-9]+"' jenkins/docker-compose.yml; then
+  falla "jenkins/docker-compose.yml publica un puerto en todas las interfaces; usar 127.0.0.1:"
+fi
+
 if [ "$fallas" -gt 0 ]; then
   echo "Revisión de costos: $fallas problema(s). Confirmar que es gratuito antes de aprobarlo aquí."
   exit 1

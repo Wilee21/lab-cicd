@@ -1,8 +1,12 @@
 # Integración continua: se ejecuta en cada push y en cada pull request.
-# Aplica las mismas reglas que el pipeline de Jenkins, en tres jobs para ver cada resultado por separado:
-#   calidad   -> revisión de costos, ESLint, pruebas con cobertura y análisis estático con SonarQube
-#   seguridad -> secretos (Gitleaks), dependencias (npm audit) y dependencias + Dockerfile (Trivy)
-#   imagen    -> construye la imagen Docker y la escanea con Trivy (solo si los otros dos pasan)
+# Aplica las mismas reglas que el pipeline de Jenkins, en cuatro jobs para ver cada resultado por separado:
+#   calidad    -> revisión de costos, ESLint, pruebas con cobertura y análisis estático con SonarQube
+#   seguridad  -> secretos (Gitleaks), dependencias (npm audit, y Snyk si existe el secreto SNYK_TOKEN)
+#                 y dependencias + Dockerfile (Trivy)
+#   imagen     -> construye la imagen Docker y la escanea con Trivy (solo si los otros dos pasan)
+#   kubernetes -> levanta el mismo clúster k3s y registro del laboratorio (jenkins/docker-compose.yml),
+#                 despliega la aplicación y el monitoreo con los scripts del Jenkinsfile y verifica que
+#                 Prometheus recolecte las métricas: prueba de punta a punta del CD en cada cambio
 # Los topes están en ci/topes-calidad.properties.
 name: CI
 
@@ -63,6 +67,10 @@ jobs:
   seguridad:
     name: Seguridad (secretos y dependencias)
     runs-on: ubuntu-latest
+    env:
+      # Opcional: token de una cuenta gratuita de Snyk (Settings > Secrets > Actions > SNYK_TOKEN).
+      # Sin el secreto, el paso de Snyk se omite y la revisión de dependencias la hacen npm audit y Trivy.
+      SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
     steps:
       - name: Checkout del código
         uses: actions/checkout@v7
@@ -89,6 +97,12 @@ jobs:
           npm audit --omit=dev --audit-level=high > reportes/npm-audit.txt 2>&1; s=$?
           cat reportes/npm-audit.txt
           exit $s
+
+      - name: Dependencias (Snyk)
+        if: ${{ !cancelled() && env.SNYK_TOKEN != '' }}
+        run: |
+          npm ci --omit=dev --no-audit --no-fund
+          npx --yes snyk@1.1309.0 test --severity-threshold=high --json-file-output=reportes/snyk.json
 
       - name: Dependencias y Dockerfile (Trivy)
         if: ${{ !cancelled() }}
@@ -121,5 +135,49 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: reportes-imagen
+          path: reportes/
+          if-no-files-found: ignore
+
+  kubernetes:
+    name: Kubernetes (despliegue y monitoreo de punta a punta)
+    needs: [imagen]
+    runs-on: ubuntu-latest
+    env:
+      IMAGEN: localhost:5000/ci/catalogo-cursos
+      VERSION: ci-${{ github.run_number }}
+      KUBECONFIG: ${{ github.workspace }}/jenkins/k3s/kubeconfig.yaml
+    steps:
+      - name: Checkout del código
+        uses: actions/checkout@v7
+
+      - name: Validar los manifiestos (kustomize)
+        run: |
+          kubectl kustomize k8s/app > /dev/null
+          kubectl kustomize k8s/monitoreo > /dev/null
+
+      - name: Levantar k3s, desplegar y verificar (k8s/levantar-local.sh)
+        # Mismo procedimiento que la etapa de CD de Jenkins: clúster k3s y registro de
+        # jenkins/docker-compose.yml, imagen publicada, ci/desplegar-k8s.sh y ci/verificar-despliegue.sh.
+        run: |
+          BRANCH_NAME="${{ github.ref_name }}" BUILD_NUMBER="${{ github.run_number }}" \
+            sh k8s/levantar-local.sh "$VERSION"
+
+      - name: Validar los manifiestos contra la API de Kubernetes
+        run: |
+          kubectl apply --dry-run=server -k k8s/app
+          kubectl apply --dry-run=server -k k8s/monitoreo
+
+      - name: Diagnóstico del clúster
+        if: always()
+        run: |
+          kubectl get all -n catalogo -o wide || true
+          kubectl get all -n monitoreo -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -n 40 || true
+
+      - name: Guardar reportes
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reportes-kubernetes
           path: reportes/
           if-no-files-found: ignore

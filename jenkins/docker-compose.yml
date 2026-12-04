@@ -21,12 +21,44 @@ services:
       - jenkins_home:/var/jenkins_home
       # Jenkins utiliza el motor Docker del equipo anfitrión para construir las imágenes.
       - /var/run/docker.sock:/var/run/docker.sock
+      # Kubeconfig que genera k3s; el pipeline lo usa para desplegar (ci/en-kubectl.sh).
+      - k3s_kubeconfig:/var/k3s:ro
     # Permiso de acceso al socket de Docker. En Docker Desktop el socket pertenece al grupo 0;
     # en Linux, asignar a DOCKER_GID en .env el resultado de: getent group docker | cut -d: -f3
     group_add:
       - "${DOCKER_GID:-0}"
     depends_on:
       - registry
+      - k3s
+    restart: unless-stopped
+
+  # Clúster de Kubernetes de un solo nodo (k3s) para el despliegue continuo y el monitoreo.
+  # Corre dentro de Docker, sin instalar nada en el equipo. Puertos publicados solo en 127.0.0.1:
+  #   6443 API de Kubernetes · 30080 aplicación · 30300 Grafana · 30900 Prometheus
+  # Desde el equipo:  $env:KUBECONFIG = "$PWD\jenkins\k3s\kubeconfig.yaml"  (ver README, "Kubernetes")
+  k3s:
+    image: rancher/k3s:v1.36.7-k3s1
+    container_name: k3s-practica
+    hostname: k3s-practica
+    # Sin Traefik (los servicios se exponen con NodePort); el certificado también vale para el nombre
+    # del contenedor, que es como lo encuentran Jenkins y kubectl dentro de la red de Compose.
+    command: server --disable=traefik --tls-san=k3s-practica --write-kubeconfig-mode=644
+    # k3s necesita privilegios para ejecutar contenedores dentro del contenedor (containerd anidado).
+    privileged: true
+    tmpfs:
+      - /run
+      - /var/run
+    environment:
+      K3S_KUBECONFIG_OUTPUT: /output/kubeconfig.yaml
+    volumes:
+      - k3s_data:/var/lib/rancher/k3s
+      - k3s_kubeconfig:/output
+      - ./k3s/registries.yaml:/etc/rancher/k3s/registries.yaml:ro
+    ports:
+      - "127.0.0.1:6443:6443"
+      - "127.0.0.1:30080:30080"
+      - "127.0.0.1:30300:30300"
+      - "127.0.0.1:30900:30900"
     restart: unless-stopped
 
   # Registro de imágenes local, alternativa a Docker Hub que no requiere cuenta.
@@ -43,3 +75,5 @@ services:
 volumes:
   jenkins_home:
   registry_data:
+  k3s_data:
+  k3s_kubeconfig:

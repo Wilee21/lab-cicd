@@ -14,7 +14,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 # npm, npx y corepack solo hacen falta para instalar: se retiran de la imagen final porque traen
 # dependencias propias con vulnerabilidades (las detecta Trivy) y la aplicación no los usa.
-RUN npm ci --omit=dev && npm cache clean --force \
+# apk upgrade aplica los parches de seguridad de Alpine publicados después de la imagen base (Trivy).
+RUN apk upgrade --no-cache \
+    && npm ci --omit=dev && npm cache clean --force \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
               /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 COPY src ./src

@@ -1,6 +1,7 @@
 // Pipeline de CI/CD del catálogo de cursos (job multibranch "catalogo-cursos" de jenkins/casc.yaml).
 // Corre en cada rama con commits nuevos. Valida, construye y prueba la imagen en todas las ramas; solo
-// main publica en el registro y, con aprobación explícita, despliega.
+// main publica en el registro, despliega en Kubernetes (k3s local, k8s/) y verifica el despliegue y el
+// monitoreo. Si el despliegue no se completa, Kubernetes vuelve a la versión anterior (rollback).
 //
 // Qué frena la ejecución: la revisión de costos, un secreto en el historial (Gitleaks), una dependencia
 // de producción con vulnerabilidades altas o críticas (npm audit y Trivy), una prueba que falla, la
@@ -21,8 +22,8 @@ pipeline {
   }
 
   parameters {
-    booleanParam(name: 'DESPLEGAR', defaultValue: false,
-      description: 'Solo en main: solicita la aprobación para desplegar la imagen publicada.')
+    booleanParam(name: 'APROBAR_DESPLIEGUE', defaultValue: false,
+      description: 'Solo en main: pide una aprobación manual antes de desplegar (como el paso a producción de la arquitectura de la Actividad 2). En el ambiente de laboratorio se despliega sin aprobación.')
   }
 
   environment {
@@ -165,18 +166,34 @@ pipeline {
       }
     }
 
-    stage('Desplegar') {
-      // Fase 2 del proyecto: aplicar los manifiestos al clúster. El paso a producción requiere una
-      // aprobación explícita, como en la arquitectura de la Actividad 2.
-      when {
-        allOf {
-          branch 'main'
-          expression { params.DESPLEGAR }
+    stage('Desplegar en Kubernetes') {
+      // Entrega continua: aplica el monitoreo (Prometheus, kube-state-metrics, Grafana) y la aplicación con
+      // la versión recién publicada. La superposición .despliegue/ solo cambia la etiqueta de la imagen;
+      // los manifiestos son los de k8s/. El rollout es gradual (maxUnavailable: 0): no hay pérdida de servicio.
+      when { branch 'main' }
+      steps {
+        script {
+          if (params.APROBAR_DESPLIEGUE) {
+            input message: "¿Aprobar el despliegue de ${env.IMAGEN}:${env.VERSION}?", ok: 'Aprobar'
+          }
+        }
+        sh 'sh ci/desplegar-k8s.sh'
+      }
+      post {
+        failure {
+          // Si la nueva versión no queda lista (sondas fallidas, imagen inexistente...), se restaura la
+          // anterior. En el primer despliegue no hay versión anterior y el comando no hace nada.
+          sh 'sh ci/en-kubectl.sh -n catalogo rollout undo deployment/catalogo-cursos || true'
         }
       }
+    }
+
+    stage('Verificar despliegue y monitoreo') {
+      // Prueba de humo sobre el clúster: el servicio responde con la versión desplegada y Prometheus está
+      // recolectando las métricas de todas las réplicas.
+      when { branch 'main' }
       steps {
-        input message: "¿Aprobar el despliegue de ${env.IMAGEN}:${env.VERSION}?", ok: 'Aprobar'
-        echo "Despliegue aprobado para ${env.IMAGEN}:${env.VERSION}. La aplicación al clúster se agrega en la fase 2."
+        sh 'sh ci/verificar-despliegue.sh'
       }
     }
   }

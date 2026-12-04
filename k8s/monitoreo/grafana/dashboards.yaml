@@ -1,0 +1,9 @@
+# Proveedor de dashboards: Grafana carga los JSON de /var/lib/grafana/dashboards (ConfigMap grafana-dashboards).
+apiVersion: 1
+providers:
+  - name: lab-cicd
+    folder: Laboratorio CI/CD
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards

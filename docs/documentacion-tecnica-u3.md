@@ -87,6 +87,14 @@ REVISION  CHANGE-CAUSE
 2         main #5: 1.0.5 (…)
 ```
 
+### Validación de portabilidad en Docker Desktop
+
+El despliegue principal, y el único continuo, es el de k3s: Jenkins y GitHub Actions lo ejecutan en cada cambio, y allí se validó también el monitoreo. Como validación complementaria, Nicolas Lozano Gil preparó una variante para el Kubernetes integrado en Docker Desktop ([`k8s/docker-desktop/`](../k8s/docker-desktop/README.md)), con los manifiestos de la aplicación, valores de Helm para `kube-prometheus-stack` y un dashboard de Grafana.
+
+La aplicación se desplegó en ese clúster (nodo kind `desktop-control-plane`) con la misma imagen y respondió correctamente en `/health` y `/api/cursos`. Para lograrlo hubo que cargar la imagen directamente en el nodo, porque Docker Desktop no la comparte con Kubernetes de forma automática (`ErrImageNeverPull`). El monitoreo con Helm no se completó en ese entorno: el nodo falló al descargar las imágenes de los registros (`short read: unexpected EOF`).
+
+Esta variante no es despliegue continuo: se ejecuta a mano y ningún pipeline la usa. Muestra que la aplicación no depende de un clúster en particular y sirve para que un integrante la pruebe en su propio equipo.
+
 ## 5. Monitoreo
 
 **Métricas recolectadas.**

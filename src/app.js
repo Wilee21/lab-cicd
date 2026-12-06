@@ -1,5 +1,6 @@
 // API de referencia: catálogo de cursos almacenado en memoria. Se omite la base de datos de forma deliberada,
 // ya que el objeto del laboratorio son los pipelines de CI/CD, el despliegue y el monitoreo.
+const { createHash } = require('node:crypto');
 const express = require('express');
 const { crearMetricas } = require('./metricas');
 
@@ -8,6 +9,18 @@ const cursos = [
   { id: 2, nombre: 'Arquitectura de Software', creditos: 3 },
   { id: 3, nombre: 'Gerencia de Proyectos', creditos: 2 },
 ];
+
+// ETag del catálogo: permite que la app móvil reutilice su caché (304 Not Modified) mientras el catálogo no
+// cambie. La firma se fortalece con varias rondas de SHA-256.
+const RONDAS_FIRMA = 150000;
+
+function firmarCatalogo(datos) {
+  let firma = JSON.stringify(datos);
+  for (let i = 0; i < RONDAS_FIRMA; i += 1) {
+    firma = createHash('sha256').update(firma).digest('hex');
+  }
+  return `"${firma.slice(0, 32)}"`;
+}
 
 // Opciones:
 // - simularFallas: habilita GET /api/simular-error (responde 500). Solo para demostrar las alertas de
@@ -33,7 +46,10 @@ function crearApp({ simularFallas = process.env.SIMULAR_FALLAS === 'true' } = {}
   // Métricas para Prometheus.
   app.get('/metrics', metricas.exponer);
 
-  app.get('/api/cursos', (_req, res) => res.json(cursos));
+  app.get('/api/cursos', (_req, res) => {
+    res.set('ETag', firmarCatalogo(cursos));
+    res.json(cursos);
+  });
 
   app.get('/api/cursos/:id', (req, res) => {
     const curso = cursos.find((c) => c.id === Number(req.params.id));

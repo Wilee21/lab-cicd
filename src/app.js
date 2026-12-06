@@ -11,16 +11,14 @@ const cursos = [
 ];
 
 // ETag del catálogo: permite que la app móvil reutilice su caché (304 Not Modified) mientras el catálogo no
-// cambie. La firma se fortalece con varias rondas de SHA-256.
-const RONDAS_FIRMA = 150000;
-
+// cambie. Un ETag identifica una versión del contenido; no es un control de seguridad, así que basta un SHA-256.
+// Se calcula una sola vez al iniciar: el catálogo no cambia en ejecución. Calcularlo en cada solicitud, con
+// 150.000 rondas, bloqueó el hilo de Node.js en la versión 1.0.11 (incidente del 6 de diciembre de 2026).
 function firmarCatalogo(datos) {
-  let firma = JSON.stringify(datos);
-  for (let i = 0; i < RONDAS_FIRMA; i += 1) {
-    firma = createHash('sha256').update(firma).digest('hex');
-  }
-  return `"${firma.slice(0, 32)}"`;
+  return `"${createHash('sha256').update(JSON.stringify(datos)).digest('hex').slice(0, 32)}"`;
 }
+
+const ETAG_CATALOGO = firmarCatalogo(cursos);
 
 // Opciones:
 // - simularFallas: habilita GET /api/simular-error (responde 500). Solo para demostrar las alertas de
@@ -47,7 +45,7 @@ function crearApp({ simularFallas = process.env.SIMULAR_FALLAS === 'true' } = {}
   app.get('/metrics', metricas.exponer);
 
   app.get('/api/cursos', (_req, res) => {
-    res.set('ETag', firmarCatalogo(cursos));
+    res.set('ETag', ETAG_CATALOGO);
     res.json(cursos);
   });
 

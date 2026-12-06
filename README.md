@@ -96,6 +96,7 @@ El job `pruebas-en-vivo` se ejecuta cada noche (`H 2 * * *`) y a demanda. No pru
 | `jenkins/` | Jenkins como código (imagen, plugins, JCasC, Docker Compose con el clúster k3s y el registro), secretos y avisos de Windows. |
 | `k8s/app/` | Manifiestos de la aplicación (Kustomize): namespace con Pod Security `restricted`, Deployment con 2 réplicas, sondas, límites y anotaciones de Prometheus, y Service NodePort. |
 | `k8s/monitoreo/` | Prometheus (configuración y RBAC), kube-state-metrics y Grafana con fuente de datos, dashboard y alertas aprovisionados. |
+| `k8s/docker-desktop/` | Variante local para el Kubernetes de Docker Desktop (aporte de Nicolás Lozano Gil): manifiestos, valores de Helm para `kube-prometheus-stack`, dashboard de Grafana y evidencia de la prueba. Los pipelines no la usan; ver su [README](k8s/docker-desktop/README.md). |
 | `k8s/*.sh` | `levantar-local.sh` (todo el entorno sin Jenkins), `crear-secreto-grafana.sh` y `generar-trafico.sh`. |
 | `docs/` | Documentación técnica y evidencias de ejecución. |
 

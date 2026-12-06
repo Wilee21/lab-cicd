@@ -35,6 +35,14 @@ test('GET /api/cursos devuelve la lista de cursos', async () => {
   assert.ok(cursos.length > 0);
 });
 
+test('GET /api/cursos envía un ETag y responde 304 si el catálogo no cambió', async () => {
+  const primera = await fetch(`${base}/api/cursos`);
+  const etag = primera.headers.get('etag');
+  assert.ok(etag, 'la respuesta incluye el ETag');
+  const segunda = await fetch(`${base}/api/cursos`, { headers: { 'If-None-Match': etag, 'Cache-Control': 'max-age=0' } });
+  assert.equal(segunda.status, 304);
+});
+
 test('GET /api/cursos/:id devuelve un curso existente', async () => {
   const curso = await (await fetch(`${base}/api/cursos/1`)).json();
   assert.equal(curso.nombre, 'Fundamentos DevOps');

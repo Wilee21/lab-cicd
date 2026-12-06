@@ -1,6 +1,6 @@
 # Variante local en Docker Desktop (aporte de Nicolás Lozano Gil)
 
-Esta carpeta contiene una variante del despliegue de la Unidad 3 para el Kubernetes que trae Docker Desktop. La preparó y la validó Nicolás Lozano Gil. Es una alternativa a la versión del equipo con k3s y Kustomize (`k8s/app` y `k8s/monitoreo`), que es la que usan Jenkins y GitHub Actions. Los pipelines no usan esta carpeta.
+Esta carpeta contiene la primera aproximación al despliegue de la Unidad 3, sobre el Kubernetes que trae Docker Desktop. La preparó y la validó Nicolás Lozano Gil. La solución principal es la versión con k3s y Kustomize (`k8s/app` y `k8s/monitoreo`), porque es la que permite el despliegue continuo: Jenkins y GitHub Actions la levantan y despliegan en cada cambio. Esta variante se ejecuta a mano, los pipelines no la usan y se conserva como validación de portabilidad. Los motivos se explican en la [documentación técnica U3](../../docs/documentacion-tecnica-u3.md#primera-aproximación-kubernetes-de-docker-desktop).
 
 | Ruta | Contenido |
 | --- | --- |
@@ -17,6 +17,8 @@ El 5 de diciembre se construyó `catalogo-cursos:lab-u3` con el Dockerfile del r
 
 La prueba cubrió solo la aplicación. Grafana y Prometheus quedaron configurados como archivos, pero sus métricas en vivo no se probaron en esta variante. Las capturas de Grafana del repositorio corresponden a la versión del equipo con k3s.
 
+Esa misma noche se repitió la prueba en otro equipo (Docker Desktop con Kubernetes en modo kind, v1.36.1). La aplicación quedó lista y respondió en `/health` y `/api/cursos`, pero solo después de cargar la imagen en el nodo (ver [Cargar la imagen en el nodo](#cargar-la-imagen-en-el-nodo)). La instalación de `kube-prometheus-stack` no se completó: el nodo falló al descargar las imágenes de los registros (`short read: unexpected EOF`), aunque Docker en el mismo equipo sí las descargaba. El monitoreo queda validado en la versión k3s, que es la principal.
+
 ## Catálogo
 
 ```powershell
@@ -31,6 +33,21 @@ kubectl --context docker-desktop -n lab-cicd port-forward svc/catalogo-cursos 80
 En otra terminal: `curl.exe -fsS http://127.0.0.1:8081/health` y `curl.exe -fsS http://127.0.0.1:8081/api/cursos`.
 
 El manifiesto usa `imagePullPolicy: Never`, así que el nodo debe tener la imagen. Si aparece `ErrImageNeverPull`, el nodo no la ve: en Docker Desktop con kind, usa el almacén de imágenes containerd (comprueba si la imagen ya quedó accesible o vuelve a construirla en el almacén correcto). Si el equipo decide usar la imagen que publica Jenkins, ajusta el manifiesto a ese registro con una etiqueta inmutable y usa `IfNotPresent`. No subas credenciales al repositorio.
+
+### Cargar la imagen en el nodo
+
+El nodo de Docker Desktop no aparece en `docker ps`, así que la imagen se carga desde un pod de depuración con acceso al nodo (en Git Bash, exporta antes `MSYS_NO_PATHCONV=1`):
+
+```bash
+docker save catalogo-cursos:lab-u3 -o img.tar
+kubectl --context docker-desktop debug node/desktop-control-plane --profile=sysadmin --image=busybox:1.37 -- sleep 1800
+# Con el nombre del pod que imprime el comando anterior:
+kubectl --context docker-desktop cp img.tar default/<pod>:/host/tmp/img.tar
+kubectl --context docker-desktop exec <pod> -- chroot /host ctr -n k8s.io images import /tmp/img.tar
+kubectl --context docker-desktop exec <pod> -- chroot /host rm /tmp/img.tar
+kubectl --context docker-desktop delete pod <pod>
+kubectl --context docker-desktop -n lab-cicd rollout restart deployment/catalogo-cursos
+```
 
 ## Monitoreo
 

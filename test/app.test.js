@@ -43,6 +43,18 @@ test('GET /api/cursos envía un ETag y responde 304 si el catálogo no cambió',
   assert.equal(segunda.status, 304);
 });
 
+// Presupuesto de latencia: detecta trabajo costoso en el camino de cada solicitud, que las pruebas funcionales
+// no ven. Con el defecto de la versión 1.0.11, estas 50 solicitudes tardaban más de 8 s.
+test('GET /api/cursos responde 50 solicitudes seguidas en menos de 1 s', async () => {
+  const inicio = performance.now();
+  for (let i = 0; i < 50; i += 1) {
+    const res = await fetch(`${base}/api/cursos`);
+    await res.arrayBuffer();
+  }
+  const total = performance.now() - inicio;
+  assert.ok(total < 1000, `50 solicitudes tardaron ${Math.round(total)} ms`);
+});
+
 test('GET /api/cursos/:id devuelve un curso existente', async () => {
   const curso = await (await fetch(`${base}/api/cursos/1`)).json();
   assert.equal(curso.nombre, 'Fundamentos DevOps');

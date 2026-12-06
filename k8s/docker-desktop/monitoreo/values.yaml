@@ -1,0 +1,51 @@
+# kube-prometheus-stack — perfil local del laboratorio.
+alertmanager:
+  enabled: false
+defaultRules:
+  create: false
+nodeExporter:
+  enabled: false
+kubeStateMetrics:
+  enabled: true
+kubelet:
+  enabled: true
+  serviceMonitor:
+    cAdvisor: true
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+prometheus:
+  prometheusSpec:
+    scrapeInterval: 30s
+    retention: 6h
+grafana:
+  enabled: true
+  defaultDashboardsEnabled: false
+  sidecar:
+    dashboards:
+      enabled: true
+      searchNamespace: lab-monitoring
+    datasources:
+      defaultDatasourceEnabled: true
+      uid: prometheus
+
+additionalPrometheusRulesMap:
+  catalogo-cursos:
+    groups:
+      - name: catalogo-cursos.availability
+        rules:
+          - alert: CatalogoCursosReplicasInsuficientes
+            expr: |
+              kube_deployment_status_replicas_available{namespace="lab-cicd",deployment="catalogo-cursos"}
+              <
+              kube_deployment_spec_replicas{namespace="lab-cicd",deployment="catalogo-cursos"}
+            for: 2m
+            labels:
+              severity: warning
+            annotations:
+              summary: "El catálogo de cursos tiene menos réplicas disponibles de las esperadas"

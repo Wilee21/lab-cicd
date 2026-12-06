@@ -1,0 +1,19 @@
+Fecha: 2026-12-05T10:26:13.0471911-05:00
+Contexto: Docker Desktop, cluster docker-desktop, nodo kind desktop-control-plane
+Imagen: catalogo-cursos:lab-u3
+sha256:6c5c8f2defd17c01b3e70b425ee21f28f717fbc4dedd6481c4eb74193a9b7c6f | 63995429 bytes
+
+Estado de Kubernetes:
+NAME                              READY   UP-TO-DATE   AVAILABLE   AGE     CONTAINERS   IMAGES                   SELECTOR
+deployment.apps/catalogo-cursos   1/1     1            1           2d12h   catalogo     catalogo-cursos:lab-u3   app.kubernetes.io/name=catalogo-cursos
+
+NAME                                   READY   STATUS    RESTARTS   AGE   IP           NODE                    NOMINATED NODE   READINESS GATES
+pod/catalogo-cursos-54cb74dd45-q5ndp   1/1     Running   0          18s   10.244.0.6   desktop-control-plane   <none>           <none>
+
+NAME                      TYPE        CLUSTER-IP    EXTERNAL-IP   PORT(S)    AGE     SELECTOR
+service/catalogo-cursos   ClusterIP   10.96.43.42   <none>        3000/TCP   2d12h   app.kubernetes.io/name=catalogo-cursos
+
+GET /health, a traves del Service:
+{"estado":"ok","version":"lab-u3","commit":"local"}
+
+Alcance: arranque de la aplicacion y comprobacion del Service. Grafana y Prometheus no se ejecutaron en esta prueba.

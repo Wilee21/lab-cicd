@@ -1,6 +1,6 @@
 # Variante local en Docker Desktop (aporte de Nicolás Lozano Gil)
 
-Esta carpeta contiene una variante del despliegue de la Unidad 3 para el Kubernetes que trae Docker Desktop. La preparó y la validó Nicolás Lozano Gil. Es una alternativa a la versión del equipo con k3s y Kustomize (`k8s/app` y `k8s/monitoreo`), que es la que usan Jenkins y GitHub Actions. Los pipelines no usan esta carpeta.
+Esta carpeta contiene la primera aproximación al despliegue de la Unidad 3, sobre el Kubernetes que trae Docker Desktop. La preparó y la validó Nicolás Lozano Gil. La solución principal es la versión con k3s y Kustomize (`k8s/app` y `k8s/monitoreo`), porque es la que permite el despliegue continuo: Jenkins y GitHub Actions la levantan y despliegan en cada cambio. Esta variante se ejecuta a mano, los pipelines no la usan y se conserva como validación de portabilidad. Los motivos se explican en la [documentación técnica U3](../../docs/documentacion-tecnica-u3.md#primera-aproximación-kubernetes-de-docker-desktop).
 
 | Ruta | Contenido |
 | --- | --- |

@@ -87,13 +87,22 @@ REVISION  CHANGE-CAUSE
 2         main #5: 1.0.5 (…)
 ```
 
-### Validación de portabilidad en Docker Desktop
+### Primera aproximación: Kubernetes de Docker Desktop
 
-El despliegue principal, y el único continuo, es el de k3s: Jenkins y GitHub Actions lo ejecutan en cada cambio, y allí se validó también el monitoreo. Como validación complementaria, Nicolas Lozano Gil preparó una variante para el Kubernetes integrado en Docker Desktop ([`k8s/docker-desktop/`](../k8s/docker-desktop/README.md)), con los manifiestos de la aplicación, valores de Helm para `kube-prometheus-stack` y un dashboard de Grafana.
+La primera aproximación al despliegue en Kubernetes la preparó Nicolas Lozano Gil sobre el clúster integrado en Docker Desktop, con los manifiestos de la aplicación, valores de Helm para `kube-prometheus-stack` y un dashboard de Grafana. Esos archivos se conservan en [`k8s/docker-desktop/`](../k8s/docker-desktop/README.md). La aplicación se desplegó en ese clúster (nodo kind `desktop-control-plane`) con la misma imagen y respondió correctamente en `/health` y `/api/cursos`, aunque hubo que cargar la imagen directamente en el nodo, porque Docker Desktop no la comparte con Kubernetes de forma automática (`ErrImageNeverPull`). El monitoreo con Helm no se completó en ese entorno: el nodo falló al descargar las imágenes de los registros (`short read: unexpected EOF`).
 
-La aplicación se desplegó en ese clúster (nodo kind `desktop-control-plane`) con la misma imagen y respondió correctamente en `/health` y `/api/cursos`. Para lograrlo hubo que cargar la imagen directamente en el nodo, porque Docker Desktop no la comparte con Kubernetes de forma automática (`ErrImageNeverPull`). El monitoreo con Helm no se completó en ese entorno: el nodo falló al descargar las imágenes de los registros (`short read: unexpected EOF`).
+En la práctica, esa opción no permitía el despliegue continuo:
 
-Esta variante no es despliegue continuo: se ejecuta a mano y ningún pipeline la usa. Muestra que la aplicación no depende de un clúster en particular y sirve para que un integrante la pruebe en su propio equipo.
+| | Kubernetes de Docker Desktop | k3s (solución principal) |
+| --- | --- | --- |
+| Cómo se levanta | Se activa a mano en la aplicación de escritorio. | Es un contenedor más del `docker-compose.yml` de Jenkins. |
+| Jenkins | No despliega en él. | Despliega cada cambio de `main`, con verificación y *rollback*. |
+| GitHub Actions | No existe en los ejecutores. | Recrea el mismo clúster en cada ejecución. |
+| Imágenes | Hay que cargar cada imagen en el nodo. | Toma la imagen del registro donde la publica el pipeline. |
+| Monitoreo | Configurado, sin validar en vivo. | Validado (Prometheus, kube-state-metrics y Grafana). |
+| Costo | Gratuito (Docker Desktop es gratuito para uso educativo y personal). | Gratuito, de código abierto. |
+
+Ambas opciones son locales y sin costo; la alternativa con costo habría sido un Kubernetes administrado en la nube (GKE, EKS o AKS), que se descartó. La variante de Docker Desktop se mantiene como validación de portabilidad: muestra que la aplicación no depende de un clúster en particular.
 
 ## 5. Monitoreo
 

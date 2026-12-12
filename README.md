@@ -299,3 +299,7 @@ La documentación técnica se encuentra en [`docs/documentacion-tecnica.md`](doc
 ![SonarQube detecta la contraseña escrita en el código](docs/capturas/demo-sonarqube.png)
 
 ![Trivy detecta las vulnerabilidades de lodash 4.17.15](docs/capturas/demo-trivy.png)
+
+---
+
+Última actualización: diciembre de 2026.
